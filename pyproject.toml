@@ -1,0 +1,24 @@
+[build-system]
+requires = ["setuptools>=61", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools]
+package-dir = {"" = "src"}
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[project]
+name = "qdrant-bge-stack"
+version = "0.1.0"
+description = "Local Makefile-driven Qdrant + vLLM BGE embedding/rerank stack"
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = [
+    "qdrant-client>=1.10.0,<2.0.0",
+    "requests>=2.32.0",
+    "tomli>=2.2.1; python_version<'3.11'",
+]
+
+[project.scripts]
+qdrant-bge-stack = "qdrant_bge_stack.cli:main"

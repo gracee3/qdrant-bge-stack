@@ -1,0 +1,5 @@
+[qdrant]
+url = "http://localhost:6333"
+api_key = ""
+collections_file = "./configs/qdrant/collections.json"
+force_recreate = false

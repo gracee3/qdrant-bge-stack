@@ -1,0 +1,15 @@
+__pycache__/
+*.pyc
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.venv/
+.env
+.DS_Store
+.coverage
+
+data/cache/*
+!data/cache/.gitkeep
+data/qdrant/*
+!data/qdrant/.gitkeep
+data/manifests/*.tmp

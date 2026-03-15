@@ -1,0 +1,24 @@
+[embedding]
+url = "http://localhost:8001/v1"
+model = "BAAI/bge-m3"
+api_key = ""
+timeout_seconds = 30
+
+[rerank]
+enabled = true
+url = "http://localhost:8002/v1"
+model = "BAAI/bge-reranker-v2-m3"
+api_key = ""
+top_n = 10
+timeout_seconds = 30
+
+[qdrant]
+url = "http://localhost:6333"
+api_key = ""
+collection_name = "respkit_chunks"
+vector_name = "dense"
+
+[query]
+retrieval_top_k = 20
+final_top_k = 5
+text_field = "canonical_text"

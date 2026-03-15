@@ -1,0 +1,226 @@
+# qdrant-bge-stack
+# Makefile-driven local RAG stack: Qdrant + vLLM BGE embedding + reranker
+
+ifneq (,$(wildcard .env))
+include .env
+export
+endif
+
+# ── Tooling ────────────────────────────────────────
+PYTHON ?= python3
+PROJECT_ROOT := $(shell pwd)
+PYTHONPATH := $(PROJECT_ROOT)/src
+DOCKER_NETWORK ?= qdrant-bge-stack
+DOCKER_PULL_POLICY ?= if_not_present
+DOCKER_RESTART_POLICY ?= no
+
+# ── Runtime flags ─────────────────────────────────
+GPU ?=
+GPU_FLAG :=
+ifeq ($(strip $(GPU)),all)
+GPU_FLAG := --gpus all
+else ifneq ($(strip $(GPU)),)
+GPU_FLAG := --gpus "device=$(GPU)"
+endif
+
+# ── Qdrant service ───────────────────────────────
+QDRANT_IMAGE ?= qdrant/qdrant:latest
+QDRANT_CONTAINER ?= qdrant-bge-stack-qdrant
+QDRANT_PORT ?= 6333
+QDRANT_DATA_DIR ?= $(PROJECT_ROOT)/data/qdrant
+QDRANT_STORAGE_MOUNT := $(QDRANT_DATA_DIR):/qdrant/storage
+
+# ── vLLM embedding service ───────────────────────
+VLLM_IMAGE ?= vllm/vllm-openai:latest
+EMBEDDING_CONTAINER ?= qdrant-bge-stack-embedder
+EMBEDDING_PORT ?= 8001
+EMBEDDING_MODEL_PATH ?= /data/models/BAAI/bge-m3
+EMBEDDING_MODEL_NAME ?= BAAI/bge-m3
+EMBEDDING_TASK ?= embed
+EMBEDDING_MAX_MODEL_LEN ?= 8192
+EMBEDDING_MAX_NUM_SEQS ?= 4
+EMBEDDING_GPU_MEM_UTIL ?= 0.9
+EMBEDDING_TP_SIZE ?= 1
+EMBEDDING_EXTRA_ARGS ?= --dtype auto
+
+# ── vLLM reranker service ────────────────────────
+RERANKER_CONTAINER ?= qdrant-bge-stack-reranker
+RERANKER_PORT ?= 8002
+RERANKER_MODEL_PATH ?= /data/models/BAAI/bge-reranker-v2-m3
+RERANKER_MODEL_NAME ?= BAAI/bge-reranker-v2-m3
+RERANKER_TASK ?= score
+RERANKER_MAX_MODEL_LEN ?= 8192
+RERANKER_MAX_NUM_SEQS ?= 4
+RERANKER_GPU_MEM_UTIL ?= 0.9
+RERANKER_TP_SIZE ?= 1
+RERANKER_EXTRA_ARGS ?= --dtype auto
+
+# Optional shared cache for model weights.
+CACHE_DIR ?= $(PROJECT_ROOT)/data/cache
+
+# ── App CLI defaults ──────────────────────────────
+INGEST_CONFIG ?= $(PROJECT_ROOT)/configs/app/ingest.toml
+QUERY_CONFIG ?= $(PROJECT_ROOT)/configs/app/query.toml
+QDRANT_INIT_CONFIG ?= $(PROJECT_ROOT)/configs/app/qdrant.toml
+MANIFEST_PATH ?= $(PROJECT_ROOT)/data/manifests/sample_manifest.jsonl
+RETRIEVAL_TOP_K ?= 20
+FINAL_TOP_K ?= 5
+SMOKE_CONFIG ?= $(QUERY_CONFIG)
+QUERY ?= 
+
+.PHONY: help setup build-images pull-images \
+	start-qdrant start-embedder start-reranker start-all \
+	stop-qdrant stop-embedder stop-reranker stop-all \
+	logs-qdrant logs-embedder logs-reranker logs \
+	health health-qdrant health-embedder health-reranker \
+	init-qdrant ingest query smoke check clean
+
+help:
+	@printf "qdrant-bge-stack\n"
+	@printf "  make setup                Create local data directories\n"
+	@printf "  make pull-images          Pull docker images\n"
+	@printf "  make start-qdrant         Start Qdrant (bind mount: $(QDRANT_DATA_DIR)->/qdrant/storage)\n"
+	@printf "  make start-embedder       Start vLLM embedding server\n"
+	@printf "  make start-reranker       Start vLLM reranker server\n"
+	@printf "  make start-all            Start all services\n"
+	@printf "  make stop-all             Stop all stack containers\n"
+	@printf "  make health               Check all service health endpoints\n"
+	@printf "  make init-qdrant          Initialize Qdrant collections\n"
+	@printf "  make ingest               Ingest $(MANIFEST_PATH) into Qdrant\n"
+	@printf "  make query QUERY=...      Run query\n"
+	@printf "  make smoke                Run stack smoke checks\n"
+	@printf "  make check                Compile modules + validate CLI entrypoints\n"
+
+setup:
+	mkdir -p $(QDRANT_DATA_DIR) $(CACHE_DIR)
+	mkdir -p $(PROJECT_ROOT)/data/manifests
+
+build-images:
+	docker pull $(QDRANT_IMAGE)
+	docker pull $(VLLM_IMAGE)
+
+pull-images: build-images
+
+start-qdrant: setup
+	docker network inspect $(DOCKER_NETWORK) >/dev/null 2>&1 || docker network create $(DOCKER_NETWORK)
+	docker stop $(QDRANT_CONTAINER) >/dev/null 2>&1 || true
+	docker rm $(QDRANT_CONTAINER) >/dev/null 2>&1 || true
+	docker run -d \
+		--name $(QDRANT_CONTAINER) \
+		--network $(DOCKER_NETWORK) \
+		-p $(QDRANT_PORT):6333 \
+		-v $(QDRANT_STORAGE_MOUNT) \
+		--restart $(DOCKER_RESTART_POLICY) \
+		--pull $(DOCKER_PULL_POLICY) \
+		$(QDRANT_IMAGE)
+
+start-embedder: setup
+	docker network inspect $(DOCKER_NETWORK) >/dev/null 2>&1 || docker network create $(DOCKER_NETWORK)
+	docker stop $(EMBEDDING_CONTAINER) >/dev/null 2>&1 || true
+	docker rm $(EMBEDDING_CONTAINER) >/dev/null 2>&1 || true
+	docker run -d \
+		--name $(EMBEDDING_CONTAINER) \
+		--network $(DOCKER_NETWORK) \
+		$(GPU_FLAG) \
+		--ipc=host \
+		--restart $(DOCKER_RESTART_POLICY) \
+		--pull $(DOCKER_PULL_POLICY) \
+		-p $(EMBEDDING_PORT):8000 \
+		-v $(EMBEDDING_MODEL_PATH):/model:ro \
+		-v $(CACHE_DIR):/root/.cache \
+		$(VLLM_IMAGE) \
+		/model \
+		--served-model-name $(EMBEDDING_MODEL_NAME) \
+		--task $(EMBEDDING_TASK) \
+		--host 0.0.0.0 \
+		--port 8000 \
+		--gpu-memory-utilization $(EMBEDDING_GPU_MEM_UTIL) \
+		--max-model-len $(EMBEDDING_MAX_MODEL_LEN) \
+		--tensor-parallel-size $(EMBEDDING_TP_SIZE) \
+		--max-num-seqs $(EMBEDDING_MAX_NUM_SEQS) \
+		$(EMBEDDING_EXTRA_ARGS)
+
+start-reranker: setup
+	docker network inspect $(DOCKER_NETWORK) >/dev/null 2>&1 || docker network create $(DOCKER_NETWORK)
+	docker stop $(RERANKER_CONTAINER) >/dev/null 2>&1 || true
+	docker rm $(RERANKER_CONTAINER) >/dev/null 2>&1 || true
+	docker run -d \
+		--name $(RERANKER_CONTAINER) \
+		--network $(DOCKER_NETWORK) \
+		$(GPU_FLAG) \
+		--ipc=host \
+		--restart $(DOCKER_RESTART_POLICY) \
+		--pull $(DOCKER_PULL_POLICY) \
+		-p $(RERANKER_PORT):8000 \
+		-v $(RERANKER_MODEL_PATH):/model:ro \
+		-v $(CACHE_DIR):/root/.cache \
+		$(VLLM_IMAGE) \
+		/model \
+		--served-model-name $(RERANKER_MODEL_NAME) \
+		--task $(RERANKER_TASK) \
+		--host 0.0.0.0 \
+		--port 8000 \
+		--gpu-memory-utilization $(RERANKER_GPU_MEM_UTIL) \
+		--max-model-len $(RERANKER_MAX_MODEL_LEN) \
+		--tensor-parallel-size $(RERANKER_TP_SIZE) \
+		--max-num-seqs $(RERANKER_MAX_NUM_SEQS) \
+		$(RERANKER_EXTRA_ARGS)
+
+start-all: start-qdrant start-embedder start-reranker
+
+stop-qdrant:
+	docker stop $(QDRANT_CONTAINER) >/dev/null 2>&1 || true
+	docker rm $(QDRANT_CONTAINER) >/dev/null 2>&1 || true
+
+stop-embedder:
+	docker stop $(EMBEDDING_CONTAINER) >/dev/null 2>&1 || true
+	docker rm $(EMBEDDING_CONTAINER) >/dev/null 2>&1 || true
+
+stop-reranker:
+	docker stop $(RERANKER_CONTAINER) >/dev/null 2>&1 || true
+	docker rm $(RERANKER_CONTAINER) >/dev/null 2>&1 || true
+
+stop-all: stop-qdrant stop-embedder stop-reranker
+
+logs-qdrant:
+	docker logs -f $(QDRANT_CONTAINER)
+
+logs-embedder:
+	docker logs -f $(EMBEDDING_CONTAINER)
+
+logs-reranker:
+	docker logs -f $(RERANKER_CONTAINER)
+
+health-qdrant:
+	@curl -sf http://localhost:$(QDRANT_PORT)/collections >/dev/null && echo "qdrant: ok" || echo "qdrant: fail"
+
+health-embedder:
+	@curl -sf http://localhost:$(EMBEDDING_PORT)/health >/dev/null && echo "embedder: ok" || echo "embedder: fail"
+
+health-reranker:
+	@curl -sf http://localhost:$(RERANKER_PORT)/health >/dev/null && echo "reranker: ok" || echo "reranker: fail"
+
+health: health-qdrant health-embedder health-reranker
+
+init-qdrant:
+	PYTHONPATH=$(PYTHONPATH) $(PYTHON) -m qdrant_bge_stack.cli init-qdrant --config $(QDRANT_INIT_CONFIG)
+ingest:
+	PYTHONPATH=$(PYTHONPATH) $(PYTHON) -m qdrant_bge_stack.cli ingest --config $(INGEST_CONFIG) --manifest $(MANIFEST_PATH)
+
+query:
+	@if [ -z "$(QUERY)" ]; then \
+		echo "Please pass QUERY=\"...\""; \
+		exit 1; \
+	fi
+	PYTHONPATH=$(PYTHONPATH) $(PYTHON) -m qdrant_bge_stack.cli query --config $(QUERY_CONFIG) --query "$(QUERY)" --retrieval-top-k $(RETRIEVAL_TOP_K) --final-top-k $(FINAL_TOP_K)
+
+smoke:
+	PYTHONPATH=$(PYTHONPATH) $(PYTHON) scripts/smoke_test.py --config $(SMOKE_CONFIG)
+
+check:
+	PYTHONPATH=$(PYTHONPATH) $(PYTHON) -m compileall -q src scripts
+	PYTHONPATH=$(PYTHONPATH) $(PYTHON) -m qdrant_bge_stack.cli --help >/dev/null
+
+clean:
+	find src scripts -type d -name '__pycache__' -prune -exec rm -rf {} + 2>/dev/null || true
+	find . -name '*.pyc' -delete 2>/dev/null || true

@@ -1,0 +1,20 @@
+{
+  "collections": [
+    {
+      "name": "respkit_chunks",
+      "vector_size": 1024,
+      "distance": "Cosine",
+      "vector_name": "dense",
+      "payload_indexes": [
+        {"field_name": "doc_id"},
+        {"field_name": "chunk_id"},
+        {"field_name": "source_path"},
+        {"field_name": "title"},
+        {"field_name": "document_type"},
+        {"field_name": "date"},
+        {"field_name": "tags"},
+        {"field_name": "entities"}
+      ]
+    }
+  ]
+}
