@@ -1,12 +1,12 @@
 [embedding]
-url = "http://localhost:8001/v1"
+url = "http://localhost:8010/v1"
 model = "BAAI/bge-m3"
 api_key = ""
 timeout_seconds = 30
 
 [rerank]
 enabled = true
-url = "http://localhost:8002/v1"
+url = "http://localhost:8011/v1"
 model = "BAAI/bge-reranker-v2-m3"
 api_key = ""
 top_n = 10

@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import argparse
 import os
+import time
 import requests
 try:
     import tomllib
@@ -13,11 +14,24 @@ except ModuleNotFoundError:  # pragma: no cover
 
 
 def _ping(url: str) -> bool:
-    try:
-        response = requests.get(f"{url.rstrip('/')}/health", timeout=5)
-        return response.status_code < 400
-    except Exception:
-        return False
+    normalized = url.rstrip("/")
+    candidate_bases = [normalized]
+    if normalized.endswith("/v1"):
+        candidate_bases.append(normalized[:-len("/v1")].rstrip("/"))
+
+    candidate_paths = ["/health", "/v1/health"]
+    for base in dict.fromkeys(filter(None, candidate_bases)).keys():
+        for path in candidate_paths:
+            if path == "/v1/health" and not base.endswith("/v1"):
+                continue
+            candidate = f"{base}{path}"
+            try:
+                response = requests.get(candidate, timeout=5)
+                if response.status_code < 400:
+                    return True
+            except Exception:
+                continue
+    return False
 
 
 def _read_config_path(config_path: str) -> dict[str, object]:
@@ -39,10 +53,10 @@ def run(config_path: str | None = None) -> int:
         rerank_cfg = config_payload.get("rerank", {}) if isinstance(config_payload, dict) else {}
 
     qdrant_url = os.getenv("QDRANT_URL", str(qdrant_cfg.get("url", "http://localhost:6333")))
-    embedding_url = os.getenv("EMBEDDING_URL", str(embedding_cfg.get("url", "http://localhost:8001/v1")))
+    embedding_url = os.getenv("EMBEDDING_URL", str(embedding_cfg.get("url", "http://localhost:8010/v1")))
     reranker_url = os.getenv(
         "RERANK_URL",
-        os.getenv("RERANKER_URL", str(rerank_cfg.get("url", "http://localhost:8002/v1"))),
+        os.getenv("RERANKER_URL", str(rerank_cfg.get("url", "http://localhost:8011/v1"))),
     )
 
     # Qdrant check
@@ -52,9 +66,17 @@ def run(config_path: str | None = None) -> int:
     except Exception:
         qdrant_ok = False
 
+    def _wait_for(url: str, label: str, retries: int = 30, delay_seconds: float = 2.0) -> bool:
+        for _ in range(retries):
+            if _ping(url):
+                return True
+            time.sleep(delay_seconds)
+        print(f"{label}=not ready after retries")
+        return False
+
     # Embedding service checks
-    embed_ready = _ping(embedding_url)
-    rerank_ready = _ping(reranker_url)
+    embed_ready = _wait_for(embedding_url, "embedding")
+    rerank_ready = _wait_for(reranker_url, "reranker")
 
     print(f"qdrant={ 'ok' if qdrant_ok else 'fail' }")
     print(f"embedding={ 'ok' if embed_ready else 'fail' }")

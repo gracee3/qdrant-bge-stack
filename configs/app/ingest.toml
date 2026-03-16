@@ -5,7 +5,7 @@ text_field = "canonical_text"
 batch_size = 32
 
 [embedding]
-url = "http://localhost:8001/v1"
+url = "http://localhost:8010/v1"
 model = "BAAI/bge-m3"
 api_key = ""
 timeout_seconds = 30

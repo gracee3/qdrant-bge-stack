@@ -13,6 +13,7 @@ name = "qdrant-bge-stack"
 version = "0.1.0"
 description = "Local Makefile-driven Qdrant + vLLM BGE embedding/rerank stack"
 readme = "README.md"
+license = {file = "LICENSE"}
 requires-python = ">=3.10"
 dependencies = [
     "qdrant-client>=1.10.0,<2.0.0",

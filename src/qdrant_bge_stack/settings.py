@@ -29,7 +29,7 @@ class EmbeddingConfig:
 @dataclass(frozen=True)
 class RerankConfig:
     enabled: bool = True
-    url: str = "http://localhost:8002/v1"
+    url: str = "http://localhost:8011/v1"
     model: str = "BAAI/bge-reranker-v2-m3"
     api_key: str = ""
     top_n: int = 10
@@ -60,7 +60,7 @@ class IngestConfig:
     text_field: str = "canonical_text"
     batch_size: int = 32
     embedding: EmbeddingConfig = field(default_factory=lambda: EmbeddingConfig(
-        url="http://localhost:8001/v1",
+        url="http://localhost:8010/v1",
         model="BAAI/bge-m3",
     ))
     qdrant: QdrantConnectionConfig = field(default_factory=QdrantConnectionConfig)
@@ -125,7 +125,7 @@ def _load_embedding(cfg: Dict[str, Any], prefix: str) -> EmbeddingConfig:
     }
     embedding_model = os.getenv(env_map["model"], os.getenv(env_map["model_legacy"], cfg.get("model", "BAAI/bge-m3")))
     return EmbeddingConfig(
-        url=os.getenv(env_map["url"], cfg.get("url", "http://localhost:8001/v1")),
+        url=os.getenv(env_map["url"], cfg.get("url", "http://localhost:8010/v1")),
         model=embedding_model,
         api_key=os.getenv(env_map["api_key"], cfg.get("api_key", "")),
         timeout_seconds=float(os.getenv(env_map["timeout_seconds"], cfg.get("timeout_seconds", 30.0))),
@@ -146,7 +146,7 @@ def _load_rerank(cfg: Dict[str, Any]) -> RerankConfig:
         "endpoint": "RERANK_ENDPOINT",
         "endpoint_legacy": "RERANKER_ENDPOINT",
     }
-    rerank_url = os.getenv(env_map["url"], os.getenv(env_map["url_legacy"], cfg.get("url", "http://localhost:8002/v1")))
+    rerank_url = os.getenv(env_map["url"], os.getenv(env_map["url_legacy"], cfg.get("url", "http://localhost:8011/v1")))
     rerank_model = os.getenv(
         env_map["model"], os.getenv(env_map["model_legacy"], cfg.get("model", "BAAI/bge-reranker-v2-m3"))
     )

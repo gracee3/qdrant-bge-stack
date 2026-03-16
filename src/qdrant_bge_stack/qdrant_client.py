@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from typing import Any
+from uuid import NAMESPACE_DNS, UUID, uuid5
 
 try:
     from qdrant_client import QdrantClient
@@ -98,19 +99,25 @@ class QdrantStore:
         limit: int,
         vector_name: str = "dense",
     ) -> list[Any]:
-        return self.client.search(
+        return self.client.query_points(
             collection_name=collection_name,
-            query_vector=query_vector,
+            query=query_vector,
             using=vector_name,
             limit=limit,
             with_payload=True,
             with_vectors=False,
-        )
+        ).points
 
 
 def build_point(chunk_id: str, vector: list[float], payload: dict[str, Any], vector_name: str = "dense") -> PointStruct:
+    try:
+        # v1.17 API rejects arbitrary strings; normalize to a deterministic UUID.
+        UUID(chunk_id)
+        point_id = chunk_id
+    except (TypeError, ValueError):
+        point_id = str(uuid5(NAMESPACE_DNS, chunk_id))
     return PointStruct(
-        id=chunk_id,
+        id=point_id,
         vector={vector_name: vector},
         payload=payload,
     )
