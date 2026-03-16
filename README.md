@@ -2,9 +2,9 @@
 
 Local Makefile-driven RAG stack for local deployment:
 
-- Qdrant vector store
-- vLLM embedding service (`BAAI/bge-m3` by default)
-- vLLM reranker service (`BAAI/bge-reranker-v2-m3` by default)
+- [Qdrant](https://qdrant.tech/) vector store
+- vLLM embedding service ([BAAI/bge-m3](https://huggingface.co/BAAI/bge-m3) by default)
+- vLLM reranker service ([BAAI/bge-reranker-v2-m3](https://huggingface.co/BAAI/bge-reranker-v2-m3) by default)
 - Python CLI for ingest/query (no web UI in v1)
 
 ## What this repo includes
@@ -37,8 +37,8 @@ query text
 
 1. Ensure required model directories exist on the host:
 
-- `/data/models/BAAI/bge-m3`
-- `/data/models/BAAI/bge-reranker-v2-m3`
+- `/data/models/BAAI/bge-m3` ([model](https://huggingface.co/BAAI/bge-m3))
+- `/data/models/BAAI/bge-reranker-v2-m3` ([model](https://huggingface.co/BAAI/bge-reranker-v2-m3))
 
 2. Copy and edit environment overrides (optional):
 
@@ -68,7 +68,7 @@ For fully local operation with no network model/pull dependency:
 
 - Set `DOCKER_PULL_POLICY=never`
 - Keep model weights under `/data/models/BAAI/...`
-- Use `QDRANT_IMAGE=qdrant/qdrant:v1.17`
+- Use `QDRANT_IMAGE=qdrant/qdrant:v1.17` ([Docker Hub](https://hub.docker.com/r/qdrant/qdrant))
 - Load from `.env` copied from `.env.example`
 
 5. Optional: install package entrypoint:
